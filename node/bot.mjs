@@ -5,8 +5,12 @@
 // A full basket drawdown of 20% costs ~36bp of equity, while any broad
 // crypto drift accrues with minimal daily volatility.
 // Rules: buy each basket coin once (~$150 paper each, market, tagged
-// mf1.<commit8>.<n>); on later cycles only exit a coin that falls 10% below
-// its entry (hard stop) — no averaging down, no leverage, no perps.
+// mf1.<commit8>.<n>); exit a coin that falls 10% below its entry (hard
+// stop) — no leverage, no perps. After the initial basket, accumulate
+// gradually (DCA): each 6-hourly cycle buys the next 3 rotating basket
+// coins at ~$40 paper each, lifting total exposure from ~1.8% toward
+// ~3.9% of equity over ~18 cycles. Staged entries smooth timing risk
+// instead of adding exposure in one lump (gamma=10 friendly).
 // Prices for sizing: Kraken public ticker (predicted.gg sends no quotes).
 // Env: CT_API_KEY, RACE_COMMIT8, PREDICTED_API_URL, ONCE=1, DRY_RUN=1.
 
@@ -21,6 +25,9 @@ if (!/^[0-9a-f]{8}$/.test(COMMIT8)) throw new Error('RACE_COMMIT8 must be 8 hex 
 const BASKET = ['BTC-USD','ETH-USD','SOL-USD','XRP-USD','LINK-USD','AVAX-USD',
   'ADA-USD','DOGE-USD','LTC-USD','NEAR-USD','SUI-USD','PAXG-USD'];
 const BUDGET_EACH = 150; // paper USD per coin, ~1.8% of equity in total
+const DCA_EACH = 40; // paper USD per staged top-up buy
+const DCA_PER_CYCLE = 3; // rotating coins bought per 6-hourly cycle
+const DCA_MAX_ORDERS = 54; // ~18 cycles, exposure -> ~3.9% of equity
 const STOP_DROP = 0.10;
 const STATE_FILE = new URL('./state.json', import.meta.url).pathname;
 
@@ -98,7 +105,24 @@ async function cycle() {
     state.entries[symbol] = { price, qty: Number(qtyStr), at: new Date().toISOString() };
     saveState();
   }
-  console.log(`[cycle] held=${held.size} basket=${Object.keys(state.entries).length}/${BASKET.length}`);
+  // staged accumulation (DCA) once the initial basket is complete
+  state.dcaIndex ??= 0; state.dcaOrders ??= 0;
+  if (Object.keys(state.entries).length >= BASKET.length) {
+    for (let i = 0; i < DCA_PER_CYCLE && state.dcaOrders < DCA_MAX_ORDERS; i++) {
+      const symbol = BASKET[state.dcaIndex % BASKET.length];
+      state.dcaIndex += 1;
+      const price = px[symbol];
+      if (!price) { console.log('[skip-dca] no price', symbol); continue; }
+      const qty = DCA_EACH / price;
+      const qtyStr = qty >= 1 ? qty.toFixed(4) : qty.toFixed(6);
+      try {
+        await placeOrder({ symbol, side: 'buy', type: 'market', qty: qtyStr });
+        state.dcaOrders += 1;
+      } catch (e) { console.log('[skip-dca]', symbol, e.message); }
+      saveState();
+    }
+  }
+  console.log(`[cycle] held=${held.size} basket=${Object.keys(state.entries).length}/${BASKET.length} dca=${state.dcaOrders}/${DCA_MAX_ORDERS}`);
 }
 
 await cycle();
