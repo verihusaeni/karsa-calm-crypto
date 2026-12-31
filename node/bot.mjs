@@ -27,7 +27,7 @@ const BASKET = ['BTC-USD','ETH-USD','SOL-USD','XRP-USD','LINK-USD','AVAX-USD',
 const BUDGET_EACH = 150; // paper USD per coin, ~1.8% of equity in total
 const DCA_EACH = 40; // paper USD per staged top-up buy
 const DCA_PER_CYCLE = 3; // rotating coins bought per 6-hourly cycle
-const DCA_MAX_ORDERS = 54; // ~18 cycles, exposure -> ~3.9% of equity
+const DCA_MAX_ORDERS = 57; // ~19 cycles, exposure -> ~4.1% of equity
 const STOP_DROP = 0.10;
 const STATE_FILE = new URL('./state.json', import.meta.url).pathname;
 
@@ -60,7 +60,9 @@ async function prices() {
   for (const [pair, v] of Object.entries(data.result || {})) byPair[pair] = Number(v.c?.[0]);
   const out = {};
   for (const [symbol, pair] of Object.entries(KRAKEN)) {
-    const hit = Object.entries(byPair).find(([k]) => k.endsWith(pair) || pair.endsWith(k));
+    // Kraken keys use legacy X/Z prefixes (XXBTZUSD, XETHZUSD, ...).
+    const norm = (k) => k.replace('ZUSD', 'USD').replace(/^X(?=[A-Z]{3}USD$)/, '');
+    const hit = Object.entries(byPair).find(([k]) => norm(k) === pair || k.endsWith(pair));
     if (hit && hit[1] > 0) out[symbol] = hit[1];
   }
   return out;
